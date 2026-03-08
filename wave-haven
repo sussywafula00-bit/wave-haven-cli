@@ -242,6 +242,74 @@ def cmd_wave_delete(args):
     else:
         print(f"❌ Wave {args.wave_id} not found.")
 
+# ============ AI 命令 ============
+def cmd_ai_plan(args):
+    """AI规划 - 将目标自动拆解为Waves"""
+    try:
+        sys.path.insert(0, str(Path(__file__).parent))
+        from ai_planner import AIWavePlanner
+        
+        planner = AIWavePlanner()
+        result = planner.plan(args.goal, use_ai=not args.no_ai)
+        
+        if result["success"]:
+            print(result["summary"])
+            print(f"\n✅ Wave已创建: {result['wave_id']}")
+            print(f"   查看详情: wave-haven wave show {result['wave_id']}")
+            
+            # 同步到 DailyNote
+            if args.note:
+                try:
+                    import subprocess
+                    note_cmd = [
+                        "python3", 
+                        str(Path.home() / ".openclaw/workspace_shared/skills/daily-note/agent.py"),
+                        "task_start",
+                        result["wave"].name,
+                        result["wave_id"]
+                    ]
+                    subprocess.run(note_cmd, capture_output=True, timeout=10)
+                    print(f"   📝 已同步到 DailyNote")
+                except:
+                    pass
+    except Exception as e:
+        print(f"❌ AI规划失败: {e}")
+
+def cmd_ai_suggest(args):
+    """AI建议 - 根据历史数据提供建议"""
+    print("🤖 AI 建议生成中...")
+    print()
+    
+    # 获取统计
+    stats = wave_manager.get_stats()
+    
+    # 简单的规则建议
+    suggestions = []
+    
+    if stats.get("running", 0) > 3:
+        suggestions.append("⚠️ 并行任务过多，建议 Focus 在前3个优先级最高的")
+    
+    if stats.get("pending", 0) > 5:
+        suggestions.append("📋 积压任务较多，建议安排一次集中清理")
+    
+    overdue = [w for w in wave_manager.list_waves() if w.is_overdue()]
+    if overdue:
+        suggestions.append(f"⏰ 有 {len(overdue)} 个逾期任务需要处理")
+    
+    # 历史模式分析
+    all_waves = wave_manager.list_waves()
+    if len(all_waves) >= 5:
+        completed_rate = len([w for w in all_waves if w.status.value == "completed"]) / len(all_waves)
+        if completed_rate < 0.5:
+            suggestions.append(f"📊 完成率 {completed_rate:.0%} 偏低，建议将大任务拆分为更小的子任务")
+    
+    if not suggestions:
+        print("✅ 系统状态良好，暂无建议")
+    else:
+        print("💡 建议:")
+        for s in suggestions:
+            print(f"   {s}")
+
 def cmd_wave_subtask_add(args):
     """添加子任务"""
     wave = wave_manager.get_wave(args.wave_id)
@@ -458,6 +526,9 @@ Commands:
   wave complete       Complete wave
   wave cancel         Cancel wave
   wave delete         Delete wave
+  wave subtask        Manage subtasks (add/list/done)
+  ai plan             AI auto-decompose goal into waves
+  ai suggest          AI suggestions based on your data
   haven search        Search knowledge
   haven stats         Show knowledge statistics
   haven recent        Show recent knowledge
@@ -471,6 +542,9 @@ Examples:
   wave-haven wave create "分析数据" --agents nova,luna --priority high
   wave-haven wave list
   wave-haven wave show W001
+  wave-haven wave subtask add W001 "设计API" --assignee kiki
+  wave-haven ai plan "开发用户认证系统" --note
+  wave-haven ai suggest
   wave-haven haven search "project requirements"
   wave-haven haven stats
         """
@@ -534,6 +608,21 @@ Examples:
     wave_delete_parser = wave_subparsers.add_parser('delete', help='Delete wave')
     wave_delete_parser.add_argument('wave_id', help='Wave ID')
     wave_delete_parser.set_defaults(func=cmd_wave_delete)
+    
+    # ========== AI 命令组 ==========
+    ai_parser = subparsers.add_parser('ai', help='AI-powered features')
+    ai_subparsers = ai_parser.add_subparsers(dest='ai_cmd', help='AI commands')
+    
+    # ai plan
+    ai_plan_parser = ai_subparsers.add_parser('plan', help='AI plan - auto decompose goal into waves')
+    ai_plan_parser.add_argument('goal', help='Goal description')
+    ai_plan_parser.add_argument('--no-ai', action='store_true', help='Use template instead of AI')
+    ai_plan_parser.add_argument('--note', '-n', action='store_true', help='Sync to DailyNote')
+    ai_plan_parser.set_defaults(func=cmd_ai_plan)
+    
+    # ai suggest
+    ai_suggest_parser = ai_subparsers.add_parser('suggest', help='AI suggestions based on data')
+    ai_suggest_parser.set_defaults(func=cmd_ai_suggest)
     
     # wave subtask 子命令组
     wave_subtask_parser = wave_subparsers.add_parser('subtask', help='Subtask management')
