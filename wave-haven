@@ -512,6 +512,53 @@ def cmd_haven_recent(args):
     except Exception as e:
         print(f"❌ Recent error: {e}")
 
+def cmd_haven_semantic(args):
+    """语义搜索 (Embedding)"""
+    print("🧠 Haven 语义搜索")
+    print(f"🔍 查询: '{args.query}'\n")
+    
+    # 调用 haven-embedding 脚本
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["~/.openclaw/bin/haven-embedding", "search", args.query],
+            capture_output=True,
+            text=True,
+            timeout=60
+        )
+        print(result.stdout)
+        if result.returncode != 0:
+            print("⚠️ 提示: 首次使用需要先构建索引")
+            print("   运行: wave-haven haven embedding-index")
+    except Exception as e:
+        print(f"❌ 搜索失败: {e}")
+
+def cmd_haven_embedding_index(args):
+    """构建语义索引"""
+    print("🔨 构建 Haven 语义索引...")
+    print("   模型: BGE-small-zh-v1.5 (100MB)")
+    print("   首次运行需要下载模型，请耐心等待\n")
+    
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["~/.openclaw/bin/haven-embedding", "build"] + (["--force"] if args.force else []),
+            capture_output=True,
+            text=True,
+            timeout=300
+        )
+        print(result.stdout)
+        if result.stderr:
+            print(result.stderr)
+    except Exception as e:
+        print(f"❌ 构建失败: {e}")
+        print("\n可能原因:")
+        print("1. 网络问题无法下载模型")
+        print("2. sentence-transformers 未正确安装")
+        print("\n解决方案:")
+        print("export HF_ENDPOINT=https://hf-mirror.com")
+        print("~/.openclaw/bin/haven-embedding build")
+
 def main():
     parser = argparse.ArgumentParser(
         description='Wave-Haven: Multi-Agent Task Orchestration & Knowledge Management',
@@ -529,7 +576,9 @@ Commands:
   wave subtask        Manage subtasks (add/list/done)
   ai plan             AI auto-decompose goal into waves
   ai suggest          AI suggestions based on your data
-  haven search        Search knowledge
+  haven search        Search knowledge (keyword)
+  haven semantic      Semantic search with embeddings (AI-powered)
+  haven embedding-index  Build semantic index for AI search
   haven stats         Show knowledge statistics
   haven recent        Show recent knowledge
   config init         Initialize configuration
@@ -545,7 +594,9 @@ Examples:
   wave-haven wave subtask add W001 "设计API" --assignee kiki
   wave-haven ai plan "开发用户认证系统" --note
   wave-haven ai suggest
-  wave-haven haven search "project requirements"
+  wave-haven haven search "API设计"
+  wave-haven haven semantic "如何优化数据库"
+  wave-haven haven embedding-index
   wave-haven haven stats
         """
     )
@@ -690,6 +741,18 @@ Examples:
     haven_recent_parser.add_argument('--days', '-d', type=int, default=7, help='Days to look back')
     haven_recent_parser.add_argument('--limit', '-n', type=int, default=20, help='Limit results')
     haven_recent_parser.set_defaults(func=cmd_haven_recent)
+    
+    # haven semantic (embedding搜索)
+    haven_semantic_parser = haven_subparsers.add_parser('semantic', help='Semantic search with embeddings')
+    haven_semantic_parser.add_argument('query', help='Search query')
+    haven_semantic_parser.add_argument('--top-k', '-k', type=int, default=5, help='Number of results')
+    haven_semantic_parser.add_argument('--threshold', '-t', type=float, default=0.5, help='Similarity threshold')
+    haven_semantic_parser.set_defaults(func=cmd_haven_semantic)
+    
+    # haven embedding-index
+    haven_index_parser = haven_subparsers.add_parser('embedding-index', help='Build semantic index')
+    haven_index_parser.add_argument('--force', '-f', action='store_true', help='Force rebuild')
+    haven_index_parser.set_defaults(func=cmd_haven_embedding_index)
     
     args = parser.parse_args()
     
